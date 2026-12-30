@@ -1,0 +1,17 @@
+# AuthShield protected usernames: lookalikes of these names are flagged as typosquatting.
+# One name per line. Registered accounts are checked automatically.
+admin
+administrator
+amazon
+apple
+facebook
+github
+google
+helpdesk
+microsoft
+netflix
+paypal
+root
+security
+support
+system

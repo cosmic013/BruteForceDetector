@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AuthShield</title>
+<link rel="icon" href="assets/shield.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css?v=5">
+<!-- Fallback: these rules work even if css/style.css could not be loaded. -->
+<style>
+  svg { width: 18px; height: 18px; }
+  #load-help { font: 16px/1.5 system-ui, sans-serif; margin: 16px; padding: 16px 20px;
+               border: 2px solid #EF4444; border-radius: 8px; max-width: 720px; }
+</style>
+</head>
+<body>
+<div id="load-help">
+  <b>The dashboard's files did not load.</b><br>
+  Do not open index.html directly, and never from inside the ZIP.<br>
+  1. Extract the whole ZIP (right-click, "Extract All").<br>
+  2. In the BruteForceDetector folder run <b>.\run.bat</b> and keep that window open.<br>
+  3. Type <b>http://localhost:8080</b> into the browser's address bar (or the address run.bat prints).
+</div>
+<!-- Every number on this page comes from the C program (GET /api/state).
+     The JavaScript only displays it; it never detects or blocks anything. -->
+<div class="layout">
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="brand">
+      <img src="assets/shield.svg" alt="" width="28" height="28">
+      <div><div class="brand-name">AuthShield</div><div class="brand-sub">Brute-force protection</div></div>
+    </div>
+    <nav>
+      <a href="#overview" data-page="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Overview</a>
+      <a href="#login" data-page="login"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Live login</a>
+      <a href="#live" data-page="live"><svg viewBox="0 0 24 24"><polyline points="3 12 7 12 10 4 14 20 17 12 21 12"/></svg>Live monitoring</a>
+      <a href="#intel" data-page="intel"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="1" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="1" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="23" y2="12"/></svg>Threat intelligence<span class="nav-count" id="nav-lookalike"></span></a>
+      <a href="#blocked" data-page="blocked"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><line x1="8" y1="8" x2="16" y2="16"/></svg>Blocked IPs<span class="nav-count" id="nav-blocked">0</span></a>
+      <a href="#simulator" data-page="simulator"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><line x1="7" y1="15" x2="17" y2="15"/></svg>Attack simulator</a>
+      <a href="#performance" data-page="performance"><svg viewBox="0 0 24 24"><line x1="4" y1="20" x2="20" y2="20"/><rect x="6" y="11" width="3" height="9"/><rect x="11" y="6" width="3" height="14"/><rect x="16" y="14" width="3" height="6"/></svg>Performance</a>
+      <a href="#settings" data-page="settings"><svg viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="7" cy="18" r="2"/></svg>Settings</a>
+    </nav>
+    <p class="sidebar-note">Blocking is enforced by AuthShield on its own logins. No firewall rule is changed.</p>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="run-state">
+        <span class="pill" id="mode-pill">Connecting…</span>
+        <span class="pill dev" id="dev-pill" hidden title="Started with --dev: the login page may send a simulated client IP">Dev mode</span>
+        <span class="clock-source" id="source-text">Waiting for the C engine</span>
+      </div>
+      <div class="progress" id="progress" aria-hidden="true"><div class="progress-bar" id="progress-bar"></div></div>
+      <div class="controls" id="replay-controls">
+        <label class="speed">Speed
+          <select id="speed-select" aria-label="Simulation speed">
+            <option value="1">1×</option><option value="5">5×</option><option value="20">20×</option>
+            <option value="60">60×</option><option value="300">300×</option>
+          </select>
+        </label>
+        <button class="btn" data-action="start">Start</button>
+        <button class="btn btn-quiet" data-action="pause">Pause</button>
+      </div>
+    </header>
+
+    <div id="offline" class="offline" hidden>
+      Cannot reach detector.exe. Start it with <code>.\run.bat</code> and keep that window open.
+    </div>
+
+    <!-- ===================== Overview ===================== -->
+    <section class="page" id="page-overview">
+      <div class="status-bar" id="status-bar">
+        <div class="status-main">
+          <span class="status-dot" id="status-dot"></span>
+          <div>
+            <div class="status-title" id="status-title">Protection active</div>
+            <div class="status-sub" id="status-sub"></div>
+          </div>
+        </div>
+        <dl class="status-facts" id="status-facts"></dl>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><span class="kpi-label">Login attempts</span><span class="kpi-value" id="k-total">0</span><span class="kpi-sub" id="k-total-sub"></span></div>
+        <div class="kpi"><span class="kpi-label">Failed attempts</span><span class="kpi-value warn" id="k-failed">0</span><span class="kpi-sub" id="k-failed-sub"></span></div>
+        <div class="kpi"><span class="kpi-label">Suspicious IPs <span class="tip" tabindex="0" data-tip="IPs with an attack category, a block, or a threat score of at least 40% of the ban score.">?</span></span><span class="kpi-value warn" id="k-susp">0</span><span class="kpi-sub" id="k-susp-sub"></span></div>
+        <div class="kpi"><span class="kpi-label">Blocked IPs</span><span class="kpi-value crit" id="k-blocked">0</span><span class="kpi-sub" id="k-blocked-sub"></span></div>
+      </div>
+
+      <div class="grid-2-1">
+        <div class="panel">
+          <div class="panel-head"><h2>Attack timeline</h2>
+            <div class="legend"><span class="key k-attempts"></span>Attempts<span class="key k-failed"></span>Failed<span class="key k-susp"></span>From suspicious IPs</div></div>
+          <div class="chart-wrap"><canvas id="chart-timeline" height="230"></canvas><div class="chart-tip" id="timeline-tip" hidden></div></div>
+          <p class="fine" id="timeline-note"></p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Recent suspicious activity</h2><a class="link" href="#intel">All</a></div>
+          <ul class="alerts" id="alerts-overview"></ul>
+        </div>
+      </div>
+      <div class="grid-2-1">
+        <div class="panel">
+          <div class="panel-head"><h2>Top threats</h2><a class="link" href="#intel">Top 10</a></div>
+          <div id="top5" class="scroll-x"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Attack types</h2></div>
+          <div id="category-bars" class="hbars"></div>
+        </div>
+      </div>
+
+      <details class="how">
+        <summary>How it works</summary>
+        <div class="how-grid">
+          <div><h3>Three time windows</h3><p>Every failed login is pushed into three deques per IP (10 s, 10 min, 1 h). Old entries leave from the front, so the counts slide with time.</p></div>
+          <div><h3>One threat score</h3><p>The windows, usernames tried, attacks on a shared username and lookalike usernames add up to a score. A max heap keeps IPs ranked by it.</p></div>
+          <div><h3>Real blocking</h3><p>When the score reaches the ban score, the IP enters a circular queue of bans. The login server refuses it until the ban ends.</p></div>
+          <div><h3>Lookalike names</h3><p>Usernames like <code>rnicrosoft</code> are compared with protected and registered names using edit distance (dynamic programming).</p></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===================== Live login ===================== -->
+    <section class="page" id="page-login" hidden>
+      <h1>Live login</h1>
+      <div class="login-grid">
+        <div class="panel login-card">
+          <div class="seg" role="tablist" aria-label="Sign in or create an account">
+            <button type="button" role="tab" class="seg-btn active" data-auth-mode="login" aria-selected="true">Sign in</button>
+            <button type="button" role="tab" class="seg-btn" data-auth-mode="register" aria-selected="false">Create account</button>
+          </div>
+          <form id="auth-form" autocomplete="off" novalidate>
+            <label class="field">Username
+              <input name="username" id="auth-username" maxlength="64" autocomplete="username" spellcheck="false" required>
+            </label>
+            <label class="field">Password
+              <span class="pw-wrap">
+                <input name="password" id="auth-password" type="password" maxlength="200" autocomplete="current-password" required>
+                <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password">Show</button>
+              </span>
+            </label>
+            <p class="hint" id="register-hint" hidden>3–32 letters, digits, . _ - and a password of 8+ characters. Names that look like an existing or protected name are refused.</p>
+            <div class="dev-box" id="dev-box" hidden>
+              <label class="field"><span class="field-name">Simulated client IP <span class="tag dev">dev mode</span></span>
+                <input name="client_ip" id="auth-ip" placeholder="empty = your real IP" spellcheck="false" inputmode="decimal">
+              </label>
+              <div class="chips">
+                <button type="button" class="chip" data-fill-ip="203.0.113.9">203.0.113.9</button>
+                <button type="button" class="chip" data-fill-ip="random">Random IP</button>
+                <button type="button" class="chip" data-fill-user="rnicrosoft">Try “rnicrosoft”</button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-wide" id="auth-submit">Sign in</button>
+          </form>
+          <div class="result" id="auth-result" hidden role="status" aria-live="polite"></div>
+          <div class="session" id="session-box" hidden>
+            <div><span class="dim">Signed in as</span> <b id="session-user"></b></div>
+            <div class="fine" id="session-meta"></div>
+            <button type="button" class="btn btn-quiet" id="btn-logout">Sign out</button>
+          </div>
+        </div>
+
+        <div class="stack-col">
+          <div class="panel ip-panel">
+            <div class="panel-head"><h2>Client IP <span class="mono" id="ip-addr">–</span></h2><span class="state-pill" id="ip-state">Allowed</span></div>
+            <div class="meter-block">
+              <div class="meter-numbers"><span class="meter-score" id="ip-score">0</span><span class="meter-of" id="ip-of">of 60 to block</span></div>
+              <div class="meter" id="ip-meter"><div class="meter-fill" id="ip-meter-fill"></div><div class="meter-line" id="ip-meter-line"></div></div>
+              <div class="meter-label" id="ip-label">No attempts from this IP yet.</div>
+            </div>
+            <dl class="ip-facts" id="ip-facts"></dl>
+          </div>
+          <div class="panel flush">
+            <div class="panel-head pad"><h2>Attempts from this IP</h2></div>
+            <table class="table compact">
+              <thead><tr><th>Time</th><th>Username</th><th>Result</th><th>Detector</th><th class="num">Score</th></tr></thead>
+              <tbody id="ip-events"></tbody>
+            </table>
+            <p class="empty" id="ip-events-empty">Sign in or try a wrong password to see it here.</p>
+          </div>
+        </div>
+      </div>
+      <details class="how">
+        <summary>How a login is checked</summary>
+        <ol class="steps">
+          <li>The server takes your IP from the connection (never from a header).</li>
+          <li>If AuthShield has blocked that IP, the login is refused at once (HTTP 429) and the password is not even checked.</li>
+          <li>Otherwise the password is verified with Argon2id against the salted hash in <code>data/users.db</code>.</li>
+          <li>The attempt becomes a login event for the same detector that handles simulations: windows, score, heap, lookalike check.</li>
+          <li>If the score reaches the ban score, the IP is blocked. A correct password gets a session cookie (HttpOnly, SameSite=Strict).</li>
+        </ol>
+      </details>
+    </section>
+
+    <!-- ===================== Live monitoring ===================== -->
+    <section class="page" id="page-live" hidden>
+      <h1>Live monitoring</h1>
+      <div class="toolbar">
+        <input type="search" id="live-search" placeholder="Search IP or username" aria-label="Search IP or username">
+        <select id="live-filter" aria-label="Filter by event type">
+          <option value="all">All events</option>
+          <option value="failed">Failed</option>
+          <option value="success">Successful</option>
+          <option value="suspicious">Suspicious</option>
+          <option value="blocked">Blocked</option>
+          <option value="Fast brute-force">Fast brute-force</option>
+          <option value="Low-and-slow">Low-and-slow</option>
+          <option value="Credential stuffing">Credential stuffing</option>
+          <option value="Distributed attack">Distributed attack</option>
+          <option value="Lookalike / Typosquatting">Lookalike / Typosquatting</option>
+        </select>
+        <span class="spacer"></span>
+        <span class="fine" id="live-count"></span>
+        <button class="btn btn-quiet" data-action="clear">Clear table</button>
+      </div>
+      <div class="panel flush">
+        <table class="table">
+          <thead><tr><th>Time</th><th>IP</th><th>Username</th><th>Result</th><th>Detector</th><th class="num">Score</th></tr></thead>
+          <tbody id="live-body"></tbody>
+        </table>
+        <p class="empty" id="live-empty">No events yet.</p>
+      </div>
+    </section>
+
+    <!-- ===================== Threat intelligence ===================== -->
+    <section class="page" id="page-intel" hidden>
+      <h1>Threat intelligence</h1>
+      <div class="panel flush">
+        <div class="panel-head pad"><h2>Top 10 by threat score <span class="tip" tabindex="0" data-tip="Read from the max heap. The three bars are the 10 s, 10 min and 1 h windows against their thresholds.">?</span></h2></div>
+        <table class="table">
+          <thead><tr><th>#</th><th>IP</th><th>Score</th><th>Severity</th><th>Attack type</th><th>Windows <span class="dim">10 s / 10 min / 1 h</span></th><th class="num">Failed</th><th class="num">Usernames</th><th>State</th></tr></thead>
+          <tbody id="intel-body"></tbody>
+        </table>
+        <p class="empty" id="intel-empty">No IP has a threat score yet.</p>
+      </div>
+      <div class="panel sim3d-panel" hidden>
+        <div class="panel-head"><h2>3D simulation: the max heap</h2><span class="fine">First 15 array slots. Every parent scores at least as high as its children. Drag to turn.</span></div>
+        <canvas id="sim3d-heap" class="sim3d" height="400" role="img" aria-label="3D simulation: the max heap"></canvas>
+      </div>
+
+      <div class="panel flush space-top">
+        <div class="panel-head pad"><h2>Lookalike usernames <span class="tip" tabindex="0" data-tip="Failed logins whose username closely resembles a protected or registered name. Similarity = 1 − edit distance ÷ longer length, after look-alike characters are normalised.">?</span></h2><span class="fine" id="lk-summary"></span></div>
+        <table class="table">
+          <thead><tr><th>Username tried</th><th>Looks like</th><th class="num">Similarity</th><th class="num">Edits</th><th>Reason</th><th class="num">Tries</th><th>Last IP</th><th>Last seen</th></tr></thead>
+          <tbody id="lk-body"></tbody>
+        </table>
+        <p class="empty" id="lk-empty">No lookalike usernames seen yet. Try signing in as <code>rnicrosoft</code>.</p>
+      </div>
+
+      <div class="grid-1-2 space-top">
+        <div class="panel">
+          <div class="panel-head"><h2>Protected names</h2></div>
+          <div class="chips" id="protected-list"></div>
+          <form class="inline-form" id="protect-form" autocomplete="off">
+            <input name="name" placeholder="Add a name, e.g. paytm" maxlength="32" spellcheck="false" aria-label="Name to protect">
+            <button class="btn btn-quiet" type="submit">Add</button>
+          </form>
+          <p class="fine" id="protected-note"></p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Edit distance explorer</h2>
+            <div class="seg small" role="tablist" aria-label="Table mode">
+              <button type="button" class="seg-btn active" data-dp-mode="normalized">Normalised</button>
+              <button type="button" class="seg-btn" data-dp-mode="raw">Raw letters</button>
+            </div>
+          </div>
+          <form class="inline-form" id="dp-form" autocomplete="off">
+            <input name="name" value="rnicrosoft" maxlength="32" spellcheck="false" aria-label="Username to check">
+            <input name="target" placeholder="compare with (optional)" maxlength="32" spellcheck="false" aria-label="Name to compare with">
+            <button class="btn" type="submit">Check</button>
+          </form>
+          <div id="dp-result"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Blocked IPs ===================== -->
+    <section class="page" id="page-blocked" hidden>
+      <h1>Blocked IPs</h1>
+      <div class="panel flush">
+        <table class="table">
+          <thead><tr><th>IP</th><th>Reason</th><th class="num">Score</th><th>Blocked at</th><th>Time left</th><th></th></tr></thead>
+          <tbody id="blocked-body"></tbody>
+        </table>
+        <p class="empty" id="blocked-empty">No IP is blocked right now.</p>
+      </div>
+      <div class="panel sim3d-panel" hidden>
+        <div class="panel-head"><h2>3D simulation: the circular queue of bans</h2><span class="fine">A block sinks as its ban runs out. The front leaves first. Drag to turn.</span></div>
+        <canvas id="sim3d-queue" class="sim3d" height="340" role="img" aria-label="3D simulation: the circular queue of bans"></canvas>
+      </div>
+      <p class="fine">Listed in the order the bans end (front of the circular queue first). Unblocking clears the IP's windows.</p>
+    </section>
+
+    <!-- ===================== Attack simulator ===================== -->
+    <section class="page" id="page-simulator" hidden>
+      <h1>Attack simulator</h1>
+      <div class="grid-1-2">
+        <form class="panel form" id="sim-form" autocomplete="off">
+          <fieldset class="types">
+            <legend>Scenario</legend>
+            <label><input type="radio" name="type" value="fast" checked><span><b>Fast brute-force</b>One IP, a try every 1–2 s</span></label>
+            <label><input type="radio" name="type" value="slow"><span><b>Low-and-slow</b>A try every 1–2.5 min</span></label>
+            <label><input type="radio" name="type" value="stuffing"><span><b>Credential stuffing</b>A new leaked username each try</span></label>
+            <label><input type="radio" name="type" value="distributed"><span><b>Distributed attack</b>Many IPs, one username</span></label>
+            <label><input type="radio" name="type" value="lookalike"><span><b>Lookalike / typosquatting</b>Variants of the target username</span></label>
+            <label><input type="radio" name="type" value="mixed"><span><b>All attacks</b>Every type at once</span></label>
+            <label><input type="radio" name="type" value="normal"><span><b>Normal users only</b>For checking false alarms</span></label>
+          </fieldset>
+          <div class="fields">
+            <label>Attempts<input type="number" name="attempts" min="1" max="5000" value="60"></label>
+            <label>Attacker IPs<input type="number" name="ips" min="1" max="500" value="1"></label>
+            <label>Target username<input type="text" name="username" maxlength="32" value="admin"></label>
+            <label>Normal users<input type="number" name="users" min="0" max="500" value="25"></label>
+            <label>Seed <span class="tip" tabindex="0" data-tip="The same seed always produces the same events.">?</span><input type="number" name="seed" min="0" value="2026"></label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn">Start simulation</button>
+            <button type="button" class="btn btn-quiet" data-action="pause">Pause</button>
+            <button type="button" class="btn btn-quiet" data-action="reset">Reset</button>
+          </div>
+          <h2 class="space-top">Replay a log file</h2>
+          <div class="form-actions">
+            <button type="button" class="btn btn-quiet" id="btn-sample">Load sample log</button>
+            <label class="btn btn-quiet file-btn">Upload CSV…<input type="file" id="csv-file" accept=".csv,.log,.txt"></label>
+          </div>
+          <p class="fine">Format <code>2026-11-20 12:30:15,192.168.1.10,admin,FAILED</code></p>
+          <p class="fine" id="parse-info"></p>
+        </form>
+        <div class="stack-col">
+          <div class="panel">
+            <div class="panel-head"><h2>Run status</h2><span class="fine" id="sim-progress"></span></div>
+            <div class="mini-stats">
+              <div><span id="m-events">0</span>events</div>
+              <div><span id="m-alerts">0</span>alerts</div>
+              <div><span id="m-bans">0</span>bans</div>
+              <div><span id="m-blockedev">0</span>attempts stopped</div>
+            </div>
+          </div>
+          <div class="panel sim3d-panel" hidden>
+            <div class="panel-head"><h2>3D simulation: attack on the login server</h2><span class="fine">Green success, amber failed, red blocked. Drag to turn.</span></div>
+            <canvas id="sim3d-attack" class="sim3d" height="300" role="img" aria-label="3D simulation: attack on the login server"></canvas>
+          </div>
+          <div class="panel flush">
+            <div class="panel-head pad"><h2>Latest events</h2></div>
+            <table class="table compact">
+              <thead><tr><th>Time</th><th>IP</th><th>Username</th><th>Result</th><th>Detector</th></tr></thead>
+              <tbody id="sim-feed"></tbody>
+            </table>
+            <p class="empty" id="sim-empty">Choose a scenario and start the simulation.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Performance ===================== -->
+    <section class="page" id="page-performance" hidden>
+      <h1>Performance</h1>
+      <div class="toolbar">
+        <label class="inline">Seed <input type="number" id="eval-seed" min="1" max="999999999" value="1000"></label>
+        <button class="btn btn-quiet" id="btn-eval-seed" type="button">New seed</button>
+        <label class="inline">Seeds per type <input type="number" id="eval-seeds" min="1" max="20" value="5"></label>
+        <label class="inline">Speed-test events <input type="number" id="eval-events" min="10000" max="2000000" step="10000" value="300000"></label>
+        <button class="btn" id="btn-eval">Run evaluation</button>
+        <span class="fine" id="eval-status"></span>
+      </div>
+      <div id="eval-results" hidden>
+        <div class="grid-2-1">
+          <div class="panel">
+            <div class="panel-head"><h2>Detection rate: multi-window vs baseline <span class="tip" tabindex="0" data-tip="Baseline = block after 5 failures in 60 s. Both run on the same labelled, simulated streams.">?</span></h2>
+              <div class="legend"><span class="key k-proposed"></span>Multi-window<span class="key k-baseline"></span>Baseline</div></div>
+            <div class="chart-wrap"><canvas id="chart-eval" height="240"></canvas></div>
+          </div>
+          <div class="panel">
+            <h2>False alarms and speed</h2>
+            <dl class="facts" id="eval-facts"></dl>
+          </div>
+        </div>
+        <div class="panel flush">
+          <table class="table">
+            <thead><tr><th>Attack type</th><th class="num">Attacker IPs</th><th class="num">Detected</th><th class="num">Missed</th><th class="num">Right category</th><th class="num">Blocked</th><th class="num">Baseline</th><th class="num">Time to detect</th><th class="num">Baseline time</th></tr></thead>
+            <tbody id="eval-body"></tbody>
+          </table>
+        </div>
+        <div class="panel flush space-top">
+          <div class="panel-head pad"><h2>Lookalike usernames <span class="tip" tabindex="0" data-tip="Variants generated from the protected names must be caught; thousands of ordinary usernames must not be flagged.">?</span></h2><span class="fine" id="lk-eval-note"></span></div>
+          <table class="table">
+            <thead><tr><th>Technique</th><th>Example</th><th class="num">Variants</th><th class="num">Detected</th><th class="num">Right target</th></tr></thead>
+            <tbody id="lk-eval-body"></tbody>
+          </table>
+        </div>
+        <p class="fine" id="eval-note"></p>
+      </div>
+      <p class="empty boxed" id="eval-empty">No results yet. Press <b>Run evaluation</b>; it takes a few seconds.</p>
+
+      <div class="panel flush space-top">
+        <div class="panel-head pad"><h2>Data structures, live</h2><span class="fine">Updated every second from the running engine</span></div>
+        <table class="table">
+          <thead><tr><th>Hash table</th><th>Holds</th><th class="num">Entries</th><th class="num">Buckets</th><th class="num">Load factor</th><th class="num">Longest chain</th></tr></thead>
+          <tbody id="dsa-tables"></tbody>
+        </table>
+      </div>
+      <div class="dsa-grid" id="dsa-grid"></div>
+    </section>
+
+    <!-- ===================== Settings ===================== -->
+    <section class="page" id="page-settings" hidden>
+      <h1>Settings</h1>
+      <form id="settings-form" autocomplete="off">
+        <div class="settings-grid">
+          <div class="panel form">
+            <h2>Detection</h2>
+            <label class="setting">Fast brute-force <span class="tip" tabindex="0" data-tip="Failures from one IP inside 10 seconds.">?</span><input name="short" type="number" min="1" max="1000"></label>
+            <label class="setting">Low-and-slow, 10 min <span class="tip" tabindex="0" data-tip="Failures inside 10 minutes that count as a slow attack when they are spread out.">?</span><input name="medium" type="number" min="1" max="10000"></label>
+            <label class="setting">Low-and-slow, 1 h <span class="tip" tabindex="0" data-tip="Failures inside one hour. Catches bots that wait minutes between tries.">?</span><input name="long" type="number" min="1" max="100000"></label>
+          </div>
+          <div class="panel form">
+            <h2>Blocking</h2>
+            <label class="setting">Ban score <span class="tip" tabindex="0" data-tip="A failed login that brings the IP's threat score to this value blocks the IP. Lower is stricter.">?</span><input name="score" type="number" min="1" step="0.5"></label>
+            <label class="setting">Ban length (s) <span class="tip" tabindex="0" data-tip="Applies to new bans; running bans keep their end time.">?</span><input name="ban" type="number" min="10" max="86400"></label>
+          </div>
+          <div class="panel form">
+            <h2>Lookalike names</h2>
+            <label class="setting check">Check usernames <input name="lk_enabled" type="checkbox"></label>
+            <label class="setting">Max edit distance <span class="tip" tabindex="0" data-tip="Largest number of single-letter edits (after normalising look-alike characters) still called a lookalike.">?</span><input name="lk_distance" type="number" min="0" max="5"></label>
+            <label class="setting">Min similarity (%) <span class="tip" tabindex="0" data-tip="1 − distance ÷ longer length. Higher means fewer, surer alerts.">?</span><input name="lk_similarity" type="number" min="50" max="100" step="1"></label>
+            <label class="setting">Min name length <span class="tip" tabindex="0" data-tip="Protected or registered names shorter than this are not checked, to avoid noise on short names.">?</span><input name="lk_min_length" type="number" min="2" max="16"></label>
+          </div>
+        </div>
+        <details class="how">
+          <summary>Score weights</summary>
+          <p class="fine formula">score = short × 10 s failures + medium × 10 min failures + long × 1 h failures + username × (distinct usernames − 1) + target × failures on a username under distributed attack + recent (a failure in the last 10 s) + lookalike × lookalike usernames</p>
+          <div class="fields">
+            <label>Short<input name="w_short" type="number" step="0.5" min="0"></label>
+            <label>Medium<input name="w_medium" type="number" step="0.5" min="0"></label>
+            <label>Long<input name="w_long" type="number" step="0.5" min="0"></label>
+            <label>Username<input name="w_username" type="number" step="0.5" min="0"></label>
+            <label>Target<input name="w_target" type="number" step="0.5" min="0"></label>
+            <label>Recent<input name="w_recent" type="number" step="0.5" min="0"></label>
+            <label>Lookalike<input name="w_lookalike" type="number" step="0.5" min="0"></label>
+          </div>
+        </details>
+        <div class="form-actions">
+          <button type="submit" class="btn">Save settings</button>
+          <button type="button" class="btn btn-quiet" id="btn-undo">Undo last change</button>
+          <button type="button" class="btn btn-quiet" id="btn-defaults">Restore defaults</button>
+        </div>
+        <p class="fine" id="fixed-rules"></p>
+      </form>
+    </section>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="js/app.js?v=5"></script>
+<script src="js/sim3d.js?v=1"></script>
+</body>
+</html>
