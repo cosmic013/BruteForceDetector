@@ -60,24 +60,27 @@ static int clamp_double(double *value, double low, double high) {
     return 1;
 }
 
+/* Keeps every setting inside its safe range (table-driven so adding one is
+ * one line). Returns 1 if nothing had to be adjusted. */
 int settings_validate(Settings *s) {
+    const struct { int *value, low, high; } ints[] = {
+        {&s->short_threshold, 1, 1000}, {&s->medium_threshold, 1, 10000},
+        {&s->long_threshold, 1, 100000}, {&s->ban_duration, 10, 86400},
+        {&s->lookalike_enabled, 0, 1}, {&s->lookalike_max_distance, 0, 5},
+        {&s->lookalike_min_length, 2, 16},
+    };
+    const struct { double *value, low, high; } doubles[] = {
+        {&s->score_threshold, 1.0, 100000.0}, {&s->weight_short, 0.0, 1000.0},
+        {&s->weight_medium, 0.0, 1000.0}, {&s->weight_long, 0.0, 1000.0},
+        {&s->weight_username, 0.0, 1000.0}, {&s->weight_target, 0.0, 1000.0},
+        {&s->weight_recent, 0.0, 1000.0}, {&s->lookalike_min_similarity, 50.0, 100.0},
+        {&s->weight_lookalike, 0.0, 1000.0},
+    };
     int ok = 1;
-    ok &= clamp_int(&s->short_threshold, 1, 1000);
-    ok &= clamp_int(&s->medium_threshold, 1, 10000);
-    ok &= clamp_int(&s->long_threshold, 1, 100000);
-    ok &= clamp_double(&s->score_threshold, 1.0, 100000.0);
-    ok &= clamp_int(&s->ban_duration, 10, 86400);
-    ok &= clamp_double(&s->weight_short, 0.0, 1000.0);
-    ok &= clamp_double(&s->weight_medium, 0.0, 1000.0);
-    ok &= clamp_double(&s->weight_long, 0.0, 1000.0);
-    ok &= clamp_double(&s->weight_username, 0.0, 1000.0);
-    ok &= clamp_double(&s->weight_target, 0.0, 1000.0);
-    ok &= clamp_double(&s->weight_recent, 0.0, 1000.0);
-    ok &= clamp_int(&s->lookalike_enabled, 0, 1);
-    ok &= clamp_int(&s->lookalike_max_distance, 0, 5);
-    ok &= clamp_double(&s->lookalike_min_similarity, 50.0, 100.0);
-    ok &= clamp_int(&s->lookalike_min_length, 2, 16);
-    ok &= clamp_double(&s->weight_lookalike, 0.0, 1000.0);
+    for (size_t i = 0; i < sizeof ints / sizeof ints[0]; i++)
+        ok &= clamp_int(ints[i].value, ints[i].low, ints[i].high);
+    for (size_t i = 0; i < sizeof doubles / sizeof doubles[0]; i++)
+        ok &= clamp_double(doubles[i].value, doubles[i].low, doubles[i].high);
     return ok;
 }
 

@@ -514,52 +514,54 @@ static int read_credentials(const char *body, char user[64], char password[AUTH_
     return 1;
 }
 
+/* Shared start of /register and /login: picks the IP, checks both fields,
+ * and wipes the password buffer if anything is invalid. */
+static int read_auth_request(const App *app, const ApiRequest *r, char user[64],
+                             char password[AUTH_PASSWORD_MAX + 2], char ip[EVENT_IP_MAX],
+                             int *simulated, StrBuf *out, int *status) {
+    if (!decide_ip(app, r, ip, simulated, out, status)) return 0;
+    if (!read_credentials(r->body, user, password, out, status)) {
+        platform_secure_zero(password, AUTH_PASSWORD_MAX + 2);
+        return 0;
+    }
+    return 1;
+}
+
 static void set_session_cookie(ApiExtras *x, const char *token, int max_age) {
     snprintf(x->set_cookie, sizeof x->set_cookie, "%s=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d",
              SESSION_COOKIE, token, max_age);
 }
 
 static int handle_register(App *app, const ApiRequest *r, StrBuf *out, ApiExtras *x) {
+    static const char *codes[] = {"created", "invalid", "exists", "reserved", "lookalike", "blocked", "error"};
     char user[64], password[AUTH_PASSWORD_MAX + 2], ip[EVENT_IP_MAX];
     int status = 400, simulated = 0;
     RegisterResult result;
-    if (!decide_ip(app, r, ip, &simulated, out, &status)) return status;
-    if (!read_credentials(r->body, user, password, out, &status)) {
-        platform_secure_zero(password, sizeof password);
-        return status;
-    }
+    if (!read_auth_request(app, r, user, password, ip, &simulated, out, &status)) return status;
     app_auth_register(app, user, password, ip, r->epoch_now, &result);
     platform_secure_zero(password, sizeof password);
     switch (result.outcome) {
-    case REG_OK:        status = 201; break;
-    case REG_INVALID:   status = 400; break;
-    case REG_BLOCKED:   status = 429; x->retry_after = result.retry_after; break;
-    case REG_ERROR:     status = 500; break;
-    default:            status = 409; break;      /* exists, reserved, lookalike */
+    case REG_OK:      status = 201; break;
+    case REG_INVALID: status = 400; break;
+    case REG_BLOCKED: status = 429; x->retry_after = result.retry_after; break;
+    case REG_ERROR:   status = 500; break;
+    default:          status = 409; break;        /* exists, reserved, lookalike */
     }
-    sb_appendf(out, "{\"ok\":%s,\"%s\":", status == 201 ? "true" : "false", status == 201 ? "message" : "error");
-    sb_json_string(out, result.message);
-    static const char *codes[] = {"created", "invalid", "exists", "reserved", "lookalike", "blocked", "error"};
-    sb_appendf(out, ",\"code\":\"%s\",\"ip\":", codes[result.outcome]);
-    sb_json_string(out, ip);
-    sb_appendf(out, ",\"simulated_ip\":%s", simulated ? "true" : "false");
-    if (result.outcome == REG_BLOCKED) sb_appendf(out, ",\"retry_after\":%lld", result.retry_after);
+    sb_json(out, status == 201 ? "{'ok':true,'message':%s," : "{'ok':false,'error':%s,", result.message);
+    sb_json(out, "'code':%s,'ip':%s,'simulated_ip':%b", codes[result.outcome], ip, simulated);
+    if (result.outcome == REG_BLOCKED) sb_json(out, ",'retry_after':%l", result.retry_after);
     sb_append(out, "}");
     return status;
 }
 
 static int handle_login(App *app, const ApiRequest *r, StrBuf *out, ApiExtras *x) {
+    static const char *codes[] = {"ok", "invalid_credentials", "blocked", "invalid", "error"};
     char user[64], password[AUTH_PASSWORD_MAX + 2], ip[EVENT_IP_MAX], old_token[AUTH_TOKEN_HEX];
     int status = 400, simulated = 0;
     LoginResult result;
-    if (!decide_ip(app, r, ip, &simulated, out, &status)) return status;
-    if (!read_credentials(r->body, user, password, out, &status)) {
-        platform_secure_zero(password, sizeof password);
-        return status;
-    }
+    if (!read_auth_request(app, r, user, password, ip, &simulated, out, &status)) return status;
     app_auth_login(app, user, password, ip, r->epoch_now, &result);
     platform_secure_zero(password, sizeof password);
-
     switch (result.outcome) {
     case LOGIN_OK:              status = 200; break;
     case LOGIN_BAD_CREDENTIALS: status = 401; break;
@@ -573,7 +575,6 @@ static int handle_login(App *app, const ApiRequest *r, StrBuf *out, ApiExtras *x
         set_session_cookie(x, result.token, AUTH_SESSION_ABSOLUTE);
         platform_secure_zero(result.token, sizeof result.token);
     }
-    static const char *codes[] = {"ok", "invalid_credentials", "blocked", "invalid", "error"};
     sb_json(out, status == 200 ? "{'ok':true,'message':%s," : "{'ok':false,'error':%s,", result.message);
     sb_json(out, "'code':%s,'ip':%s,'simulated_ip':%b,'blocked':%b,'blocked_now':%b,'retry_after':%l",
             codes[result.outcome], ip, simulated, result.outcome == LOGIN_BLOCKED, result.blocked_now, result.retry_after);
@@ -708,51 +709,35 @@ static int start_csv(App *app, int count, double wall_now, StrBuf *out) {
 
 int api_handle(App *app, const char *method, const char *path, const char *body,
                double wall_now, StrBuf *out) {
-    ApiRequest r;
+    ApiRequest r = {method, path, body, wall_now, platform_local_epoch(), "127.0.0.1", NULL, 1};
     ApiExtras x;
-    memset(&r, 0, sizeof r);
-    r.method = method;
-    r.path = path;
-    r.body = body;
-    r.wall_now = wall_now;
-    r.epoch_now = platform_local_epoch();
-    r.client_ip = "127.0.0.1";
-    r.csrf_header = 1;
     return api_handle_request(app, &r, out, &x);
 }
 
 int api_handle_request(App *app, const ApiRequest *request, StrBuf *out, ApiExtras *extras) {
-    char text[128];
-    ApiRequest copy = *request;
-    ApiRequest *r = &copy;
+    char text[128], route[128];
+    ApiRequest r_copy = *request;
+    ApiRequest *r = &r_copy;
     ApiExtras unused;
     if (extras == NULL) extras = &unused;
     memset(extras, 0, sizeof *extras);
     if (r->body == NULL) r->body = "";
-    const char *method = r->method ? r->method : "";
-    const char *body = r->body;
+    const char *method = r->method ? r->method : "", *body = r->body;
     double wall_now = r->wall_now;
-    int is_get = strcmp(method, "GET") == 0;
-    int is_post = strcmp(method, "POST") == 0;
+    int is_get = strcmp(method, "GET") == 0, is_post = strcmp(method, "POST") == 0;
 
     /* strip a query string for matching (/api/upload and /api/ip use one) */
-    char route[128];
     copy_text(route, (int)sizeof route, r->path ? r->path : "");
     char *query = strchr(route, '?');
     if (query != NULL) *query++ = '\0';
 
-    if (strcmp(route, "/api/state") == 0) {
+    /* GET endpoints: dashboard state, current session, and single-IP lookup */
+    if (strcmp(route, "/api/state") == 0 || strcmp(route, "/api/auth/me") == 0 || strcmp(route, "/api/ip") == 0) {
         if (!is_get) return error_message(out, 405, "use GET");
+        if (strcmp(route, "/api/auth/me") == 0) return handle_me(app, r, out);
+        if (strcmp(route, "/api/ip") == 0)      return handle_ip(app, query, out);
         api_build_state(app, out);
         return 200;
-    }
-    if (strcmp(route, "/api/auth/me") == 0) {
-        if (!is_get) return error_message(out, 405, "use GET");
-        return handle_me(app, r, out);
-    }
-    if (strcmp(route, "/api/ip") == 0) {
-        if (!is_get) return error_message(out, 405, "use GET");
-        return handle_ip(app, query, out);
     }
     if (!is_post) return error_message(out, strncmp(route, "/api/", 5) == 0 ? 405 : 404, "use POST");
 

@@ -507,26 +507,22 @@ void app_auth_register(App *app, const char *username, const char *password, con
 
 /* ======================= protected names ======================= */
 
-int app_protect_name(App *app, const char *name) {
+/* Add or remove a protected name and save the file; rolls back if saving fails. */
+static int change_protected_name(App *app, const char *name, int add) {
     char lower[LK_NAME_MAX];
     if (!lk_valid_name(name, lower)) return 0;
     const LkReference *before = lk_reference_get(app->detector->references, lower);
     int had = before != NULL && (before->kind & LK_REF_PROTECTED);
-    if (!detector_add_reference(app->detector, lower, LK_REF_PROTECTED)) return 0;
+    int ok = add ? detector_add_reference(app->detector, lower, LK_REF_PROTECTED)
+                 : detector_remove_reference(app->detector, lower, LK_REF_PROTECTED);
+    if (!ok) return 0;
     if (!save_protected_names(app)) {
-        if (!had) detector_remove_reference(app->detector, lower, LK_REF_PROTECTED);
+        if (add && !had) detector_remove_reference(app->detector, lower, LK_REF_PROTECTED);
+        else if (!add)   detector_add_reference(app->detector, lower, LK_REF_PROTECTED);
         return 0;
     }
     return 1;
 }
 
-int app_unprotect_name(App *app, const char *name) {
-    char lower[LK_NAME_MAX];
-    if (!lk_valid_name(name, lower)) return 0;
-    if (!detector_remove_reference(app->detector, lower, LK_REF_PROTECTED)) return 0;
-    if (!save_protected_names(app)) {
-        detector_add_reference(app->detector, lower, LK_REF_PROTECTED);
-        return 0;
-    }
-    return 1;
-}
+int app_protect_name(App *app, const char *name)   { return change_protected_name(app, name, 1); }
+int app_unprotect_name(App *app, const char *name) { return change_protected_name(app, name, 0); }
