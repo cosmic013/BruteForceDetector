@@ -1,0 +1,26 @@
+name: Keep Render Service Alive
+
+on:
+  schedule:
+    # Ping every 10 minutes to help prevent Render free tier idle spin-down
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      # Set repository variable APP_URL (Settings -> Secrets and variables -> Actions -> Variables)
+      # if Render assigned a different URL than the default below.
+      APP_URL: ${{ vars.APP_URL || 'https://login-guard-detector.onrender.com' }}
+    steps:
+      - name: Ping app endpoint (GET)
+        run: |
+          TARGET="${APP_URL%/}/assets/shield.svg"
+          echo "Pinging $TARGET"
+          HTTP_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 60 "$TARGET" || echo "000")
+          echo "HTTP status: $HTTP_CODE"
